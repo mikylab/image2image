@@ -6,7 +6,7 @@
 #SBATCH --gres=gpu:1                 # Number of GPUs required
 #SBATCH --output=stargan.out         # Standard output log file
 #SBATCH --error=stargan.err          # Standard error log file
-#SBATCH --partition=day-long-gpu 
+#SBATCH --partition=week-long-gpu
 
 # Load CUDA module
 module load cuda12.2/toolkit/12.2.2
@@ -25,7 +25,7 @@ python main.py --mode train --dataset RaFD --image_size 128 \
                --log_dir experiments/CYTO_${NUMBER}/logs \
                --model_save_dir experiments/CYTO_${NUMBER}/models \
                --result_dir experiments/CYTO_${NUMBER}/results \
-	       --num_iters 100000 --lambda_id .001 --batch_size 24 > experiments/CYTO_${NUMBER}/output_${NUMBER}.txt
+	       --resume_iters 100000 --num_iters 300000 --lambda_id .001 --batch_size 24 > experiments/CYTO_${NUMBER}/output_${NUMBER}.txt
 
 python main.py --mode 'test' --dataset RaFD --image_size 128 \
                --c_dim 6 --rafd_image_dir /nfs/home/mbowen/datasets/bone_marrow_cell_dataset/train6/ \
@@ -33,7 +33,7 @@ python main.py --mode 'test' --dataset RaFD --image_size 128 \
                --log_dir experiments/CYTO_${NUMBER}/logs \
                --model_save_dir experiments/CYTO_${NUMBER}/models \
                --result_dir experiments/CYTO_${NUMBER}/results \
-               --test_iters 100000 --lambda_id .001 --batch_size 1 \
+               --test_iters 300000 --lambda_id .001 --batch_size 1 \
 	       --dist_file_name experiments/CYTO_${NUMBER}/CYTO_train_dist${NUMBER}.csv > experiments/CYTO_${NUMBER}/test_output_${NUMBER}.txt
 
 python main.py --mode 'test' --dataset RaFD --image_size 128 \
@@ -42,12 +42,12 @@ python main.py --mode 'test' --dataset RaFD --image_size 128 \
                --log_dir experiments/CYTO_${NUMBER}/logs \
                --model_save_dir experiments/CYTO_${NUMBER}/models \
                --result_dir experiments/CYTO_${NUMBER}/results \
-               --test_iters 100000 --lambda_id .001 --batch_size 1 \
+               --test_iters 300000 --lambda_id .001 --batch_size 1 \
                --dist_file_name experiments/CYTO_${NUMBER}/CYTO_test_dist${NUMBER}.csv >> experiments/CYTO_${NUMBER}/test_output_${NUMBER}.txt
 
 python svmTest.py --train_dist_dir experiments/CYTO_${NUMBER}/CYTO_train_dist${NUMBER}.csv \
                    --test_dist_dir experiments/CYTO_${NUMBER}/CYTO_test_dist${NUMBER}.csv \
-                   --svm linear --result_dir experiments/CYTO_${NUMBER}/svm100
+                   --svm linear --result_dir experiments/CYTO_${NUMBER}/svm100 >> experiments/CYTO_${NUMBER}/test_output_${NUMBER}.txt
 
 #python main.py --mode train --dataset RaFD --image_size 128 --c_dim 6 --rafd_image_dir /nfs/home/mbowen/datasets/bone_marrow_cell_dataset/train6/ --sample_dir experiments/samples  --log_dir experiments/logs --model_save_dir experiments/models --result_dir experiments/results --resume_iters 30000 --num_iters 300000 --lambda_id .001 --batch_size 24 > output.txt
 

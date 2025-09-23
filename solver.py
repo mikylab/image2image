@@ -567,11 +567,14 @@ class Solver(object):
                         ## Distance Calculation
                         produced_image = self.G(x_real, c_trg)
                         x_fake_list.append(produced_image)
-                
+                        
+                        translationDistance = torch.norm((produced_image / 255.0).view(-1) - (x_real / 255.0).view(-1), p=1)
+                        translationDistance = translationDistance.cpu().numpy()
+
                         ## Convert to numpy
-                        produced = produced_image.cpu().numpy()
-                        real = x_real.cpu().numpy()
-                        translationDistance = np.linalg.norm((produced/.255).ravel() - (real/.255).ravel(), ord =1)
+                        ##produced = produced_image.cpu().numpy()
+                        ##real = x_real.cpu().numpy()
+                        ##translationDistance = np.linalg.norm((produced/.255).ravel() - (real/.255).ravel(), ord =1)
                         ''' SSIM Calculation
                         #produced = produced.reshape((128, 128, 3))
                         #real = real.reshape((128, 128, 3))
