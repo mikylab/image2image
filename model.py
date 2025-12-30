@@ -21,8 +21,10 @@ class ResidualBlock(nn.Module):
 
 class Generator(nn.Module):
     """Generator network."""
-    def __init__(self, conv_dim=64, c_dim=5, repeat_num=6):
+    def __init__(self, conv_dim=64, c_dim=5, repeat_num=6, hloss=False):
         super(Generator, self).__init__()
+        
+        self.hloss = hloss
 
         layers = []
         layers.append(nn.Conv2d(3+c_dim, conv_dim, kernel_size=7, stride=1, padding=3, bias=False))
@@ -48,9 +50,14 @@ class Generator(nn.Module):
             layers.append(nn.ReLU(inplace=True))
             curr_dim = curr_dim // 2
 
-        layers.append(nn.Conv2d(curr_dim, 3, kernel_size=7, stride=1, padding=3, bias=False))
-        layers.append(nn.Tanh())
-        self.main = nn.Sequential(*layers)
+
+        # Split the last three commands into three functions to get the mean, output, and sigma. 
+        self.features = nn.Sequential(*layers)
+        self.mean = nn.Conv2d(curr_dim, 3, kernel_size=7, stride=1, padding=3, bias=False)
+        self.tanh = nn.Tanh()
+        if self.hloss:
+            self.sigma = nn.Conv2d(curr_dim, 3, kernel_size=7, stride=1, padding=3, bias=False)
+
 
     def forward(self, x, c):
         # Replicate spatially and concatenate domain information.
@@ -59,7 +66,15 @@ class Generator(nn.Module):
         c = c.view(c.size(0), c.size(1), 1, 1)
         c = c.repeat(1, 1, x.size(2), x.size(3))
         x = torch.cat([x, c], dim=1)
-        return self.main(x)
+        
+        features = self.features(x)
+        mean = self.mean(features)
+        img = self.tanh(mean)
+        if self.hloss:
+            sigma = F.softplus(self.sigma(features))
+            return img, mean, sigma
+        else:
+            return img, None, None
 
 
 class Discriminator(nn.Module):

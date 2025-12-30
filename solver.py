@@ -35,6 +35,7 @@ class Solver(object):
         self.lambda_rec = config.lambda_rec
         self.lambda_id = config.lambda_id
         self.lambda_gp = config.lambda_gp
+        self.hloss = config.hloss
 
         # Training configurations.
         self.dataset = config.dataset
@@ -78,10 +79,10 @@ class Solver(object):
     def build_model(self):
         """Create a generator and a discriminator."""
         if self.dataset in ['CelebA', 'RaFD']:
-            self.G = Generator(self.g_conv_dim, self.c_dim, self.g_repeat_num)
+            self.G = Generator(self.g_conv_dim, self.c_dim, self.g_repeat_num, self.hloss)
             self.D = Discriminator(self.image_size, self.d_conv_dim, self.c_dim, self.d_repeat_num) 
         elif self.dataset in ['Both']:
-            self.G = Generator(self.g_conv_dim, self.c_dim+self.c2_dim+2, self.g_repeat_num)   # 2 for mask vector.
+            self.G = Generator(self.g_conv_dim, self.c_dim+self.c2_dim+2, self.g_repeat_num, self.hloss)   # 2 for mask vector.
             self.D = Discriminator(self.image_size, self.d_conv_dim, self.c_dim+self.c2_dim, self.d_repeat_num)
 
         self.g_optimizer = torch.optim.Adam(self.G.parameters(), self.g_lr, [self.beta1, self.beta2])
@@ -251,8 +252,9 @@ class Solver(object):
             d_loss_real = - torch.mean(out_src)
             d_loss_cls = self.classification_loss(out_cls, label_org, self.dataset)
 
+                
             # Compute loss with fake images.
-            x_fake = self.G(x_real, c_trg)
+            x_fake = self.G(x_real, c_trg)[0]
             out_src, out_cls = self.D(x_fake.detach())
             d_loss_fake = torch.mean(out_src)
 
@@ -280,22 +282,30 @@ class Solver(object):
             # =================================================================================== #
             
             if (i+1) % self.n_critic == 0:
+                
                 # Identity loss.
-                x_ident = self.G(x_real, c_org)
+                x_ident = self.G(x_real, c_org)[0]
                 g_loss_ident=torch.mean(torch.abs(x_ident-x_real))
 
                 # Original-to-target domain.
-                x_fake = self.G(x_real, c_trg)
+                
+                x_fake = self.G(x_real, c_trg)[0]
                 out_src, out_cls = self.D(x_fake)
                 g_loss_fake = - torch.mean(out_src)
                 g_loss_cls = self.classification_loss(out_cls, label_trg, self.dataset)
                 
                 # Target-to-original domain.
-                x_reconst = self.G(x_fake, c_org)
+                x_reconst = self.G(x_fake, c_org)[0]
                 g_loss_rec = torch.mean(torch.abs(x_real - x_reconst))
 
+                # Heteroscedastic loss.
+                if self.hloss:
+                    x_hloss, mean, sigma = self.G(x_real, c_org)
+                    eps = 1e-5
+                    g_hetero_loss = torch.mean(torch.abs(x_real-mean)/(sigma+eps)+ torch.log(sigma+eps))
+
                 # Backward and optimize.
-                g_loss = g_loss_fake + self.lambda_rec * g_loss_rec + self.lambda_cls * g_loss_cls + self.lambda_id * g_loss_ident
+                g_loss = g_loss_fake + self.lambda_rec * g_loss_rec + self.lambda_cls * g_loss_cls + self.lambda_id * g_loss_ident + g_hetero_loss * 0 
                 self.reset_grad()
                 g_loss.backward()
                 self.g_optimizer.step()
@@ -309,6 +319,9 @@ class Solver(object):
                 loss['G/loss_cls'] = g_loss_cls.item()
                 loss['G/loss_ident'] = g_loss_ident.item()
                 loss['G/loss_trans'] = g_loss_trans.item()
+                loss['G/overall_loss'] = g_loss.item()
+                if self.hloss:
+                    loss['G/hetero_loss'] = g_hetero_loss.item()
 
             # =================================================================================== #
             #                                 4. Miscellaneous                                    #
@@ -331,9 +344,17 @@ class Solver(object):
             if (i+1) % self.sample_step == 0:
                 with torch.no_grad():
                     x_fake_list = [x_fixed]
+                    x_var_list = [x_fixed]
                     for c_fixed in c_fixed_list:
-                        x_fake_list.append(self.G(x_fixed, c_fixed))
+                        x_img, x_mean, x_sigma = self.G(x_fixed, c_fixed)   
+                        x_fake_list.append(x_img)
+                        x_var_list.append(x_sigma)
                     x_concat = torch.cat(x_fake_list, dim=3)
+                    x_sig_concat = torch.cat(x_var_list, dim=3)
+                    
+                    sample_path = os.path.join(self.sample_dir, '{}-var-images.jpg'.format(i+1))
+                    save_image(self.denorm(x_sig_concat.data.cpu()), sample_path, nrow=1, padding=0)
+
                     sample_path = os.path.join(self.sample_dir, '{}-images.jpg'.format(i+1))
                     save_image(self.denorm(x_concat.data.cpu()), sample_path, nrow=1, padding=0)
                     print('Saved real and fake images into {}...'.format(sample_path))
@@ -552,21 +573,27 @@ class Solver(object):
                 # Prepare input images and target domain labels.
                 x_real = x_real.to(self.device)
                 c_trg_list = self.create_labels(c_org, self.c_dim, self.dataset, self.selected_attrs)
-                #print(c_org.item())
+                #print(c_org.shape)
                 # Translate images.
                 x_fake_list = [x_real]
+                x_var_list = [x_real]
                 dist = [c_org.item()]
                 #dist = [c_org]
                 if self.subset_dir == "Full":
                     for c_trg in c_trg_list:
                         ## Distance Calculation
-                        produced_image = self.G(x_real, c_trg)
+                        produced_image = self.G(x_real, c_trg)[0]
                         x_fake_list.append(produced_image)
                 
+                        translationDistance = torch.norm((produced_image / 255.0).view(-1) - (x_real / 255.0).view(-1), p=1)
+                        translationDistance = translationDistance.cpu().numpy()
+                        '''
                         ## Convert to numpy
                         produced = produced_image.cpu().numpy()
                         real = x_real.cpu().numpy()
                         translationDistance = np.linalg.norm((produced/.255).ravel() - (real/.255).ravel(), ord =1)
+                        '''
+
                         ''' SSIM Calculation
                         #produced = produced.reshape((128, 128, 3))
                         #real = real.reshape((128, 128, 3))
@@ -583,13 +610,19 @@ class Solver(object):
                         writer.writerow(dist)
                 else:
                     for c_trg in c_trg_list:
-                        produced_image = self.G(x_real, c_trg)
+                        produced_image, x_mean, x_sigma = self.G(x_real, c_trg)
                         x_fake_list.append(produced_image)
+                        x_var_list.append(x_sigma)
 
                     x_concat = torch.cat(x_fake_list, dim=3)
                     result_path = os.path.join(self.result_dir, 'subtest-{}.jpg'.format(i+1))
                     save_image(self.denorm(x_concat.data.cpu()), result_path, nrow=1, padding=0)
                     print('Saved real and fake images into {}...'.format(result_path))
+                    if self.hloss:
+                        x_sig_concat = torch.cat(x_var_list, dim=3)
+                        sample_path = os.path.join(self.result_dir, '{}-var-images.jpg'.format(i+1))
+                        save_image(self.denorm(x_sig_concat.data.cpu()), sample_path, nrow=1, padding=0)
+                        print('Saved variance into {}...'.format(result_path))
                     #break
                 # Save the translated images.
                 #if i <= 10:

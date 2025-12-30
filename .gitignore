@@ -1,2 +1,4 @@
 #Ignore files within experiments
 experiments/
+.ipynb_checkpoints/
+__pycache__/
