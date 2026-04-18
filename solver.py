@@ -36,6 +36,7 @@ class Solver(object):
         self.lambda_id = config.lambda_id
         self.lambda_gp = config.lambda_gp
         self.hloss = config.hloss
+        self.lambda_h = config.lambda_h
 
         # Training configurations.
         self.dataset = config.dataset
@@ -305,7 +306,7 @@ class Solver(object):
                     g_hetero_loss = torch.mean(torch.abs(x_real-mean)/(sigma+eps)+ torch.log(sigma+eps))
 
                 # Backward and optimize.
-                g_loss = g_loss_fake + self.lambda_rec * g_loss_rec + self.lambda_cls * g_loss_cls + self.lambda_id * g_loss_ident + g_hetero_loss * 0 
+                g_loss = g_loss_fake + self.lambda_rec * g_loss_rec + self.lambda_cls * g_loss_cls + self.lambda_id * g_loss_ident + g_hetero_loss * self.lambda_h 
                 self.reset_grad()
                 g_loss.backward()
                 self.g_optimizer.step()
@@ -578,11 +579,13 @@ class Solver(object):
                 x_fake_list = [x_real]
                 x_var_list = [x_real]
                 dist = [c_org.item()]
-                #dist = [c_org]
+                var = [c_org.item()]
+                #dist = [ic_org]
                 if self.subset_dir == "Full":
                     for c_trg in c_trg_list:
                         ## Distance Calculation
-                        produced_image = self.G(x_real, c_trg)[0]
+                        #produced_image = self.G(x_real, c_trg)[0]
+                        produced_image, mean, sigma = self.G(x_real, c_trg)
                         x_fake_list.append(produced_image)
                 
                         translationDistance = torch.norm((produced_image / 255.0).view(-1) - (x_real / 255.0).view(-1), p=1)
@@ -600,7 +603,7 @@ class Solver(object):
                         #translationDistance = ssim(real/255., produced/255., multichannel = True)
                         '''
                         dist.append(translationDistance)
-
+                        var.append(torch.mean(sigma).cpu().numpy())
                     #result_distances_csv = os.path.join(self.result_dir, 'trainDistances_bel60.csv') 
                     with open(self.dist_file_name, 'a') as f:
                         # create the csv writer
@@ -608,6 +611,7 @@ class Solver(object):
 
                         # write a row to the csv file
                         writer.writerow(dist)
+                        writer.writerow(var)
                 else:
                     for c_trg in c_trg_list:
                         produced_image, x_mean, x_sigma = self.G(x_real, c_trg)
