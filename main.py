@@ -69,7 +69,7 @@ if __name__ == '__main__':
     parser.add_argument('--lambda_gp', type=float, default=10, help='weight for gradient penalty')
     parser.add_argument('--lambda_id', type=float, default=10, help='weight for identity penalty')
     parser.add_argument('--hloss', type=bool, default=False, help='turn on uncertainty mapping')
-
+    parser.add_argument('--lambda_h', type=float, default=.01, help='weight for heteroscedastic penalty')
     
     # Training configuration.
     parser.add_argument('--dataset', type=str, default='CelebA', choices=['CelebA', 'RaFD', 'Both'])
