@@ -2,3 +2,9 @@
 experiments/
 .ipynb_checkpoints/
 __pycache__/
+# exptrack — local only (db + snapshots); config.json is safe to commit
+outputs/
+.exptrack/
+
+## Virtual enviroment
+.venv/
