@@ -5,6 +5,10 @@ __pycache__/
 # exptrack — local only (db + snapshots); config.json is safe to commit
 outputs/
 .exptrack/
-
+exports/
+output.txt
 ## Virtual enviroment
 .venv/
+
+## Jupyter Notebook:
+explore/
